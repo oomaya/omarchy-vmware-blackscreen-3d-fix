@@ -78,15 +78,16 @@ diff -uNrp a/drivers/gpu/drm/vmwgfx/vmwgfx_ioctl.c b/drivers/gpu/drm/vmwgfx/vmwg
 diff -uNrp a/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c b/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c
 --- a/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c
 +++ b/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c
-@@ -35,6 +35,7 @@
+@@ -35,6 +35,8 @@
  #include "vmwgfx_bo.h"
  #include "ttm_object.h"
  #include <linux/dma-buf.h>
++#include <linux/atomic.h>
 +#include <linux/slab.h>
  
  /*
   * DMA-BUF attach- and mapping methods. No need to implement
-@@ -72,15 +73,130 @@ const struct dma_buf_ops vmw_prime_dmabuf_ops =  {
+@@ -72,15 +74,162 @@ const struct dma_buf_ops vmw_prime_dmabuf_ops =  {
  	.release = NULL,
  };
  
@@ -100,8 +101,36 @@ diff -uNrp a/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c b/drivers/gpu/drm/vmwgfx/vmwg
 +struct vmw_prime_import_bridge {
 +	struct drm_gem_object    base; /* __must_hold bridge GEM ref */
 +	struct ttm_base_object  *base_obj;
++	struct drm_file         *owner_file;
 +	uint32_t                 ttm_handle;
++	atomic_t                 tfile_ref_active;
 +};
++
++/*
++ * Release the tfile-scoped TTM reference acquired by ttm_prime_fd_to_handle()
++ * when the owning GEM handle is closed (DRM_IOCTL_GEM_CLOSE or drm_gem_release
++ * prior to vmw_postclose). Guard with owner_file and an atomic flag so a
++ * secondary handle (e.g. via GEM_FLINK/OPEN) can never unref another client's
++ * tfile or double-unref on teardown.
++ */
++static void vmw_prime_import_bridge_close(struct drm_gem_object *obj,
++					  struct drm_file *file_priv)
++{
++	struct vmw_prime_import_bridge *bridge =
++		container_of(obj, struct vmw_prime_import_bridge, base);
++	struct vmw_fpriv *vmw_fp;
++
++	if (!file_priv || file_priv != bridge->owner_file)
++		return;
++
++	if (!atomic_xchg(&bridge->tfile_ref_active, 0))
++		return;
++
++	vmw_fp = vmw_fpriv(file_priv);
++	if (vmw_fp && vmw_fp->tfile && bridge->ttm_handle)
++		(void)ttm_ref_object_base_unref(vmw_fp->tfile,
++						bridge->ttm_handle);
++}
 +
 +/*
 + * Release bridge resources on DRM_IOCTL_GEM_CLOSE.
@@ -118,13 +147,15 @@ diff -uNrp a/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c b/drivers/gpu/drm/vmwgfx/vmwg
 +	if (bridge->base_obj)
 +		ttm_base_object_unref(&bridge->base_obj);
 +
++	bridge->owner_file = NULL;
 +	bridge->ttm_handle = 0;
 +	drm_gem_object_release(obj);
 +	kfree(bridge);
 +}
 +
 +static const struct drm_gem_object_funcs vmw_prime_import_bridge_funcs = {
-+	.free = vmw_prime_import_bridge_free,
++	.free  = vmw_prime_import_bridge_free,
++	.close = vmw_prime_import_bridge_close,
 +};
 +
 +/**
@@ -204,7 +235,9 @@ diff -uNrp a/drivers/gpu/drm/vmwgfx/vmwgfx_prime.c b/drivers/gpu/drm/vmwgfx/vmwg
 +	drm_gem_private_object_init(dev, &bridge->base, PAGE_SIZE);
 +	bridge->base.funcs = &vmw_prime_import_bridge_funcs;
 +	bridge->base_obj   = base_obj;
++	bridge->owner_file = file_priv;
 +	bridge->ttm_handle = ttm_handle;
++	atomic_set(&bridge->tfile_ref_active, 1);
 +
 +	ret = drm_gem_handle_create(file_priv, &bridge->base, handle);
 +	drm_gem_object_put(&bridge->base);
