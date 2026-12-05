@@ -1,6 +1,7 @@
 # Build artifacts & binaries
 vmwtest
 *.o
+*.so
 *.ko
 *.ko.zst
 *.log

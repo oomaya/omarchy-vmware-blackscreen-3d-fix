@@ -21,6 +21,7 @@ jobs:
           bash -n tools/pacman-hook-handler.sh
           bash -n tools/install-automation.sh
           bash -n tools/post-install.sh
+          sh -n tools/install-firefox-vmwgfx-fix.sh
 
       - name: Verify no hardcoded card0 DRM lookup
         run: |
@@ -37,3 +38,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libdrm-dev libgbm-dev pkg-config
           gcc -Wall -Wextra -Werror -O2 -o /tmp/vmwtest tools/vmwtest.c $(pkg-config --cflags --libs libdrm gbm)
           test -x /tmp/vmwtest
+
+      - name: Build Firefox vmwgfx EGL shim
+        run: |
+          gcc -shared -fPIC -Wall -Wextra -Werror -O2 -o /tmp/libff-vmwgfx-egl-fix.so tools/ff-vmwgfx-egl-fix.c -ldl
+          test -f /tmp/libff-vmwgfx-egl-fix.so
