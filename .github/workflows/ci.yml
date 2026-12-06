@@ -37,6 +37,8 @@ jobs:
           ! grep -qx -- '--enable-zero-copy' configs/chrome-flags-vmware.conf
           ! grep -rn '/home/' configs/chrome-flags-vmware.conf tools/setup-chrome-vmware-gpu.sh
           TMP_CFG=$(mktemp -d)
+          XDG_CONFIG_HOME="$TMP_CFG" sh tools/setup-chrome-vmware-gpu.sh
+          test ! -e "$TMP_CFG/chrome-flags.conf"
           XDG_CONFIG_HOME="$TMP_CFG" sh tools/setup-chrome-vmware-gpu.sh --force
           XDG_CONFIG_HOME="$TMP_CFG" sh tools/setup-chrome-vmware-gpu.sh --force --check
           rm -rf "$TMP_CFG"
