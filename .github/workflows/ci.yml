@@ -22,6 +22,24 @@ jobs:
           bash -n tools/install-automation.sh
           bash -n tools/post-install.sh
           sh -n tools/install-firefox-vmwgfx-fix.sh
+          sh -n tools/setup-chrome-vmware-gpu.sh
+
+      - name: Validate VMware Chrome GPU config and setup script
+        run: |
+          test -f configs/chrome-flags-vmware.conf
+          ! grep -Eq '^[[:space:]]+#' configs/chrome-flags-vmware.conf
+          grep -qx -- '--ignore-gpu-blocklist' configs/chrome-flags-vmware.conf
+          grep -qx -- '--use-gl=angle' configs/chrome-flags-vmware.conf
+          grep -qx -- '--use-angle=gl' configs/chrome-flags-vmware.conf
+          grep -qx -- '--enable-gpu-rasterization' configs/chrome-flags-vmware.conf
+          grep -qx -- '--disable-vulkan' configs/chrome-flags-vmware.conf
+          grep -qx -- '--disable-accelerated-video-decode' configs/chrome-flags-vmware.conf
+          ! grep -qx -- '--enable-zero-copy' configs/chrome-flags-vmware.conf
+          ! grep -rn '/home/' configs/chrome-flags-vmware.conf tools/setup-chrome-vmware-gpu.sh
+          TMP_CFG=$(mktemp -d)
+          XDG_CONFIG_HOME="$TMP_CFG" sh tools/setup-chrome-vmware-gpu.sh --force
+          XDG_CONFIG_HOME="$TMP_CFG" sh tools/setup-chrome-vmware-gpu.sh --force --check
+          rm -rf "$TMP_CFG"
 
       - name: Verify no hardcoded card0 DRM lookup
         run: |
